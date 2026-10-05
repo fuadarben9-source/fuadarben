@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cari Data</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Figtree:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f6f9;--card:#fff;--ink:#14213d;--muted:#5d6b82;--line:#d9e0ea;--accent:#0b6e6e;--mark:#ffe08a;--err:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1624;--card:#17213a;--ink:#e8edf6;--muted:#9aa8c0;--line:#2a3856;--accent:#4fd1c5;--mark:#6b5b1a;--err:#ff8a7a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:40px 16px 64px}
+h1{font:700 clamp(28px,5vw,44px)/1.1 "Bricolage Grotesque",sans-serif;margin:0 0 8px}
+.sub{color:var(--muted);margin:0 0 24px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px}
+#q{flex:1 1 280px;font-size:18px}
+#key{flex:0 1 200px}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+button{cursor:pointer}
+.info{margin:12px 0 8px;color:var(--muted);font-size:14px;min-height:21px}
+.info.err{color:var(--err)}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:500;color:var(--muted);font-size:14px}
+tr:last-child td{border-bottom:0}
+mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
+.empty{padding:32px 16px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Cari data</h1>
+  <p class="sub">Masukkan kode akses, lalu ketik nama atau kode (minimal 3 huruf).</p>
+  <div class="bar">
+    <input id="key" type="password" placeholder="Kode akses" autocomplete="off" aria-label="Kode akses">
+    <input id="q" type="search" placeholder="Nama atau kode…" autocomplete="off" aria-label="Kata pencarian">
+  </div>
+  <div class="bar">
+    <select id="kolom" aria-label="Cari di kolom"><option value="">Semua kolom</option></select>
+    <select id="mode" aria-label="Cara mencocokkan">
+      <option value="contains">Mengandung kata</option>
+      <option value="exact">Sama persis</option>
+    </select>
+    <button id="cari" type="button">Cari</button>
+  </div>
+  <div id="info" class="info" role="status"></div>
+  <div class="wrap"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+</main>
+
+<script>
+/* ===== PENGATURAN: tempel URL Web App dari Apps Script (berakhiran /exec) ===== */
+const API_URL = "https://script.google.com/macros/s/AKfycbzyRSJo7Zw4ao31D4rINomVxatontIRm2DK8KPPStziMPbcF_Lo2b_lk8JrSrD3KOIp/exec";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function hl(text, term){
+  const i = String(text).toLowerCase().indexOf(term);
+  if (!term || i < 0) return esc(text);
+  return esc(text.slice(0,i)) + "<mark>" + esc(text.slice(i,i+term.length)) + "</mark>" + esc(text.slice(i+term.length));
+}
+function setInfo(msg, err){ $("info").textContent = msg; $("info").className = "info" + (err ? " err" : ""); }
+
+let seq = 0, kolomTerisi = false;
+async function cari(){
+  const q = $("q").value.trim(), key = $("key").value;
+  if (!API_URL){ setInfo("URL Web App belum diisi di bagian PENGATURAN pada file ini.", true); return; }
+  if (!key){ setInfo("Isi kode akses dulu.", true); return; }
+  if (q.length < 3){ setInfo("Ketik minimal 3 huruf."); $("body").innerHTML = ""; $("head").innerHTML = ""; return; }
+  const my = ++seq;
+  setInfo("Mencari…");
+  try{
+    const u = new URL(API_URL);
+    u.searchParams.set("q", q);
+    u.searchParams.set("key", key);
+    u.searchParams.set("mode", $("mode").value);
+    if ($("kolom").value) u.searchParams.set("col", $("kolom").value);
+    const r = await fetch(u);
+    const d = await r.json();
+    if (my !== seq) return;           // abaikan respons lama
+    if (d.error){ setInfo(d.error, true); $("body").innerHTML = ""; $("head").innerHTML = ""; return; }
+    if (!kolomTerisi){
+      $("kolom").innerHTML = '<option value="">Semua kolom</option>' + d.header.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join("");
+      kolomTerisi = true;
+    }
+    const term = q.toLowerCase();
+    $("head").innerHTML = "<tr>" + d.header.map(h=>`<th>${esc(h)}</th>`).join("") + "</tr>";
+    $("body").innerHTML = d.rows.length
+      ? d.rows.map(r => "<tr>" + r.map(v=>`<td>${hl(v, term)}</td>`).join("") + "</tr>").join("")
+      : `<tr><td class="empty" colspan="${d.header.length}">Tidak ada hasil untuk “${esc(q)}”. Coba kata yang lebih pendek.</td></tr>`;
+    setInfo(d.rows.length + " hasil" + (d.terpotong ? " (dibatasi, persempit kata pencarian)" : ""));
+  }catch(e){
+    if (my === seq) setInfo("Tidak bisa terhubung ke server. Periksa URL Web App dan koneksi internet.", true);
+  }
+}
+
+let tm;
+$("q").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(cari, 450); });
+$("q").addEventListener("keydown", e => { if (e.key === "Enter"){ clearTimeout(tm); cari(); } });
+$("kolom").addEventListener("change", cari);
+$("mode").addEventListener("change", cari);
+$("cari").addEventListener("click", cari);
+</script>
+</body>
+</html>
